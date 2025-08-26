@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Eidolon: Capture a Computer Serial Number</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --panel: #ffffff;
+        --text: #111827;
+        --muted: #6b7280;
+        --border: #e5e7eb;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --danger: #b91c1c;
+      }
+      html, body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        background: var(--bg);
+        color: var(--text);
+        display: grid;
+        place-items: center;
+      }
+      .container {
+        width: min(100% - 2rem, 1100px);
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1rem;
+      }
+      .title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        opacity: 0.9;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+        padding: 16px;
+        position: relative;
+      }
+      .preview-area {
+        position: relative;
+        aspect-ratio: 4 / 3;
+        width: 100%;
+        max-height: 70vh;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        background: #f9fafb;
+        border-radius: 8px;
+        border: 1px dashed var(--border);
+      }
+      .preview-area img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .placeholder {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        font-size: 0.95rem;
+        text-align: center;
+        padding: 12px;
+        pointer-events: none;
+      }
+      @keyframes scanMove { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
+      .scan-line {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 20%;
+        background: linear-gradient(180deg, transparent, #22d3ee22 40%, #22d3ee66 50%, #22d3ee22 60%, transparent);
+        filter: blur(1px);
+        animation: scanMove 2.2s linear infinite;
+        pointer-events: none;
+        display: none;
+      }
+      .preview-area.scanning .scan-line { display: block; }
+      .actions {
+        margin-top: 12px;
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid var(--border);
+        background: linear-gradient(180deg, #ffffff, #f9fafb);
+        color: var(--text);
+        padding: 10px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        transition: transform 0.02s ease, background 0.2s ease, border-color 0.2s ease;
+      }
+      button:hover {
+        background: linear-gradient(180deg, #f9fafb, #f3f4f6);
+        border-color: #d1d5db;
+      }
+      button.primary {
+        border-color: #1d4ed8;
+        background: linear-gradient(180deg, var(--accent), #1e40af);
+        color: #ffffff;
+      }
+      .hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .notice {
+        margin-top: 6px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      .error {
+        color: var(--danger);
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .spinner {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        visibility: hidden;
+      }
+      .spinner.visible { visibility: visible; }
+      .spinner .dot {
+        width: 14px;
+        height: 14px;
+        border: 2px solid #93c5fd55;
+        border-top-color: #2563eb;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      .controls {
+        margin-top: 8px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .controls label {
+        font-size: 0.9rem;
+        color: #cbd5e1;
+      }
+      input[type="range"] {
+        width: 260px;
+      }
+      .wait-overlay {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(8,13,23,0.55), rgba(8,13,23,0.75));
+        border-radius: 12px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 12px;
+        z-index: 10;
+        backdrop-filter: blur(2px);
+      }
+      .wait-overlay.visible { display: flex; }
+      .loader-ring {
+        width: 44px;
+        height: 44px;
+        border-radius: 999px;
+        border: 3px solid #334155;
+        border-top-color: #93c5fd;
+        animation: spin 0.9s linear infinite;
+      }
+      .wait-message { color: #cbd5e1; font-size: 0.95rem; text-align: center; }
+      .big-result {
+        margin-top: 12px;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: #f9fafb;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .big-result.visible { display: flex; }
+      .serial-text {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-weight: 700;
+        font-size: clamp(24px, 8vw, 48px);
+        letter-spacing: 0.03em;
+        user-select: all;
+        word-break: break-all;
+      }
+      .copy-btn {
+        border: 1px solid var(--border);
+        background: linear-gradient(180deg, #ffffff, #f9fafb);
+        color: var(--text);
+        padding: 8px 12px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        min-width: 72px;
+      }
+      /* Mobile tweaks */
+      .container { padding: calc(8px + env(safe-area-inset-top)) 8px calc(12px + env(safe-area-inset-bottom)); }
+      button { padding: 12px 16px; font-size: 1rem; }
+      .actions { flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <div class="title">Eidolon: Capture a Computer Serial Number</div>
+        <div></div>
+      </div>
+
+      <div class="panel">
+        <div class="preview-area" id="previewArea">
+          <div class="scan-line" aria-hidden="true"></div>
+          <img id="preview" alt="Preview will appear here" />
+          <div id="placeholder" class="placeholder">
+            <div>
+              <div style="font-weight:600; margin-bottom:6px;">Ready to scan a serial number</div>
+              <div>Tap <strong>Take Photo</strong> and fill the frame with the label.</div>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <input id="photoInput" class="hidden" type="file" accept="image/*;capture=camera" capture="environment" />
+          <button id="takePhotoBtn" type="button" class="primary">Take Photo</button>
+          <button id="retake" type="button">Retake</button>
+        </div>
+        <div id="loading" class="spinner" aria-hidden="true"><span class="dot"></span><span>Analyzing…</span></div>
+        <div id="status" class="notice" role="status" aria-live="polite"></div>
+        <div id="result" class="notice" role="status" aria-live="polite"></div>
+        <div id="bigResult" class="big-result" role="group" aria-label="Detected serial number">
+          <div id="serialText" class="serial-text"></div>
+          <button id="snipeBtn" type="button" class="copy-btn">Find in Snipe-IT</button>
+        </div>
+        <div id="snipeCard" style="display:none; margin-top:10px; border:1px solid var(--border); border-radius:10px; padding:12px; background:#fff;">
+          <div id="snipeTitle" style="font-weight:600; margin-bottom:6px; color:#111827;"></div>
+          <div id="snipeMeta" style="font-size:0.9rem; color:#6b7280;"></div>
+          <div id="snipeLinkWrap" style="margin-top:6px;"></div>
+        </div>
+        <div id="waitOverlay" class="wait-overlay" aria-live="polite" aria-busy="true">
+          <div class="loader-ring" aria-hidden="true"></div>
+          <div id="waitMessage" class="wait-message">Analyzing…</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const fileInput = document.getElementById('photoInput');
+        const takePhotoBtn = document.getElementById('takePhotoBtn');
+        const retakeButton = document.getElementById('retake');
+        const previewImg = document.getElementById('preview');
+        const statusEl = document.getElementById('status');
+        const loadingEl = document.getElementById('loading');
+        const resultEl = document.getElementById('result');
+        const bigWrap = document.getElementById('bigResult');
+        const bigText = document.getElementById('serialText');
+        const snipeBtn = document.getElementById('snipeBtn');
+        const previewArea = document.getElementById('previewArea');
+        const waitOverlay = document.getElementById('waitOverlay');
+        const waitMessage = document.getElementById('waitMessage');
+        let currentBlob = null;
+        let waitTimer = null;
+
+        const API_ENDPOINT = '{{ url_for("extract_serial") }}';
+        const SNIPE_BASE_URL = '{{ snipe_base_url|default("", true) }}';
+
+        function updateStatus(message, isError = false) {
+          statusEl.textContent = message || '';
+          statusEl.classList.toggle('error', Boolean(isError));
+        }
+
+        function setLoading(isLoading) {
+          const active = Boolean(isLoading);
+          loadingEl.classList.toggle('visible', active);
+          retakeButton.disabled = active;
+          waitOverlay.classList.toggle('visible', active);
+          previewArea.classList.toggle('scanning', active);
+          if (active) {
+            startWaitMessages();
+          } else {
+            stopWaitMessages();
+          }
+        }
+
+        function setResult(message, isError = false) {
+          resultEl.textContent = message || '';
+          resultEl.classList.toggle('error', Boolean(isError));
+        }
+
+        function showBigSerial(serial) {
+          if (!serial) { hideBigSerial(); return; }
+          bigText.textContent = String(serial).trim();
+          bigWrap.classList.add('visible');
+        }
+
+        function hideBigSerial() {
+          bigWrap.classList.remove('visible');
+          bigText.textContent = '';
+        }
+        takePhotoBtn.addEventListener('click', () => {
+          try {
+            fileInput.click();
+          } catch (err) {
+            console.error('Unable to open camera picker:', err);
+          }
+        });
+
+        fileInput.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            // Show preview
+            if (previewImg.src) URL.revokeObjectURL(previewImg.src);
+            const objectUrl = URL.createObjectURL(file);
+            previewImg.src = objectUrl;
+            placeholder.style.display = 'none';
+            currentBlob = file;
+            await handleUpload();
+          } catch (err) {
+            console.error(err);
+            updateStatus('Could not load the selected image.', true);
+          }
+        });
+
+        retakeButton.addEventListener('click', () => {
+          previewImg.removeAttribute('src');
+          setResult('');
+          updateStatus('');
+          fileInput.value = '';
+          currentBlob = null;
+          hideBigSerial();
+          setLoading(false);
+          placeholder.style.display = '';
+        });
+
+        async function handleUpload() {
+          try {
+            setResult('');
+            updateStatus('Uploading for analysis…');
+            setLoading(true);
+            const blob = currentBlob;
+            if (!blob) {
+              updateStatus('Failed to encode image.', true);
+              setResult('No serial number found', true);
+              return;
+            }
+            const form = new FormData();
+            form.append('image', blob, 'capture.jpg');
+
+            const response = await fetch(API_ENDPOINT, {
+              method: 'POST',
+              body: form,
+            });
+
+            let data = null;
+            try {
+              data = await response.json();
+            } catch (_) {
+              data = null;
+            }
+
+            if (!response.ok) {
+              const message = (data && data.error) ? String(data.error) : `Request failed (${response.status})`;
+              updateStatus(message, true);
+              setResult('No serial number found', true);
+              return;
+            }
+
+            const serial = data && (data.serial_number ?? null);
+            const confidence = data && typeof data.confidence === 'number' ? Math.round(data.confidence * 100) : null;
+            const context = data && data.context ? String(data.context) : '';
+
+            if (serial) {
+              const suffix = (confidence !== null) ? ` (${confidence}%)` : '';
+              setResult(`Serial number: ${serial}${suffix}`);
+              updateStatus(context || 'Analysis complete.');
+              if (confidence !== null && confidence >= 50) {
+                showBigSerial(serial);
+              } else {
+                hideBigSerial();
+              }
+            } else {
+              setResult('No serial number found', true);
+              updateStatus(context || '');
+              hideBigSerial();
+            }
+          } catch (err) {
+            console.error(err);
+            updateStatus('Network error. Please try again.', true);
+            setResult('No serial number found', true);
+            hideBigSerial();
+          } finally {
+            setLoading(false);
+          }
+        }
+
+        function startWaitMessages() {
+          const messages = [
+            'Looking for labels…',
+            'Enhancing contrast…',
+            'Reading tiny text…',
+            'Checking candidates…',
+            'Validating format…',
+          ];
+          let i = 0;
+          waitMessage.textContent = messages[i];
+          stopWaitMessages();
+          waitTimer = setInterval(() => {
+            i = (i + 1) % messages.length;
+            waitMessage.textContent = messages[i];
+          }, 1400);
+        }
+
+        function stopWaitMessages() {
+          if (waitTimer) {
+            clearInterval(waitTimer);
+            waitTimer = null;
+          }
+        }
+
+        function decodeHtmlEntities(value) {
+          if (value == null) return value;
+          try {
+            const el = document.createElement('textarea');
+            el.innerHTML = String(value);
+            return el.value;
+          } catch (_) {
+            return value;
+          }
+        }
+
+        function extractSnipeAsset(apiResponse) {
+          if (!apiResponse) return null;
+          const wrapper = (typeof apiResponse === 'object' && 'data' in apiResponse) ? apiResponse.data : apiResponse;
+          if (!wrapper) return null;
+          if (wrapper && Array.isArray(wrapper.rows) && wrapper.rows.length) return wrapper.rows[0];
+          if (wrapper && typeof wrapper === 'object' && 'id' in wrapper) return wrapper;
+          return null;
+        }
+
+        async function snipeLookup() {
+          const serial = (bigText.textContent || '').trim();
+          if (!serial) return;
+          try {
+            updateStatus('Searching Snipe-IT…');
+            const res = await fetch(`/api/snipe/by-serial/${encodeURIComponent(serial)}`, {
+              method: 'GET',
+              headers: { 'Accept': 'application/json' },
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data || data.ok === false) {
+              const msg = data && data.error ? JSON.stringify(data.error) : `Lookup failed (${res.status})`;
+              updateStatus(msg, true);
+              renderSnipeCard({ ok: false, raw: data });
+              return;
+            }
+            const asset = extractSnipeAsset(data);
+            if (!asset) {
+              updateStatus('No matching asset found.', true);
+              renderSnipeCard({ ok: false, raw: data });
+              return;
+            }
+            // Heuristic summary
+            const nameRaw = asset && (asset.asset_tag || asset.name || asset.model?.name || 'Asset');
+            const assignedRaw = asset && (asset.assigned_to?.name || asset.assigned_to?.username || null);
+            const locationRaw = asset && (asset.location?.name || null);
+            const name = decodeHtmlEntities(nameRaw);
+            const assigned = decodeHtmlEntities(assignedRaw);
+            const location = decodeHtmlEntities(locationRaw);
+            let summary = `Found: ${name}`;
+            if (assigned) summary += ` • Assigned to ${assigned}`;
+            if (location) summary += ` • ${location}`;
+            updateStatus(summary);
+            renderSnipeCard({ ok: true, asset, serial });
+          } catch (e) {
+            console.error(e);
+            updateStatus('Network error contacting Snipe-IT.', true);
+            renderSnipeCard({ ok: false, error: String(e) });
+          }
+        }
+
+        function renderSnipeCard(payload) {
+          const card = document.getElementById('snipeCard');
+          const title = document.getElementById('snipeTitle');
+          const meta = document.getElementById('snipeMeta');
+          const linkWrap = document.getElementById('snipeLinkWrap');
+          if (!card) return;
+          linkWrap.innerHTML = '';
+          if (!payload || payload.ok === false) {
+            title.textContent = 'No matching asset found';
+            const detail = payload && payload.raw && payload.raw.error ? (payload.raw.error.messages || payload.raw.error) : 'Asset does not exist.';
+            meta.textContent = typeof detail === 'string' ? detail : JSON.stringify(detail);
+            card.style.display = 'block';
+            return;
+          }
+          const a = payload.asset || {};
+          const ownerRaw = (a.assigned_to && (a.assigned_to.name || a.assigned_to.username)) ? (a.assigned_to.name || a.assigned_to.username) : 'Unassigned';
+          const tagRaw = a.asset_tag || a.name || (a.model && a.model.name) || 'Asset';
+          const modelNameRaw = (a.model && a.model.name) ? a.model.name : '';
+          const owner = decodeHtmlEntities(ownerRaw);
+          const tag = decodeHtmlEntities(tagRaw);
+          const modelName = decodeHtmlEntities(modelNameRaw);
+          title.textContent = `Owner: ${owner}`;
+          const bits = [];
+          const serialVal = a.serial ? decodeHtmlEntities(a.serial) : '';
+          const statusVal = (a.status_label && a.status_label.name) ? decodeHtmlEntities(a.status_label.name) : '';
+          const locationVal = (a.location && a.location.name) ? decodeHtmlEntities(a.location.name) : '';
+          bits.push(`Asset: ${modelName || tag}`);
+          if (serialVal) bits.push(`Serial: ${serialVal}`);
+          if (statusVal) bits.push(`Status: ${statusVal}`);
+          if (locationVal) bits.push(`Location: ${locationVal}`);
+          meta.textContent = bits.join(' • ');
+          // If we have a base URL and id, offer a link
+          if (SNIPE_BASE_URL && a.id) {
+            const link = document.createElement('a');
+            link.href = `${SNIPE_BASE_URL.replace(/\/$/, '')}/hardware/${a.id}`;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Open in Snipe-IT';
+            link.style.textDecoration = 'underline';
+            linkWrap.appendChild(link);
+          }
+          card.style.display = 'block';
+        }
+
+        snipeBtn.addEventListener('click', snipeLookup);
+        bigText.addEventListener('click', snipeLookup);
+      })();
+    </script>
+  </body>
+  </html>
+
+
